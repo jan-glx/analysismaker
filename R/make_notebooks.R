@@ -1,31 +1,49 @@
 #' @export
-new_analysis <- function(name="analysis", notebook_dir="notebooks") {
-  rval <- list(name=name, notebooks=character(0), dependencies=list(), notebook_dir=notebook_dir)
-  class(rval) <- "analysis"
-  rval
+new_analysis <- function(name="analysis", notebook_dir="notebooks", output_dir="results") {
+  analysis <- list(
+    name = name,
+    notebook_dir = notebook_dir,
+    output_dir = output_dir,
+    notebooks = character(0),
+    dependencies = list(),
+    params = list()
+  )
+  class(analysis) <- "analysis"
+  analysis
 }
 
+
+
+#'
+#' @param analysis the analysis to store global parameters of
+#' @param ... key value pairs of global parameters to set
 #' @export
-add_notebook <- function(object, ...){
+bind_parameters <- function(analysis, ...){
+  force(list(...))
+  params <- as.list(enexprs(...))
+  analysis$params[names(params)] <- params
+  analysis
+}
+
+
+#' Add a note book to a analysis
+#' @param analysis the analysis to edit
+#' @param ... notebook to add / notebook specific parameters
+#' @export
+add_notebook <- function(analysis, ...){
   dots <- ensyms(...)
-  dependencies <- tidyselect::vars_select(.vars = names(object$notebooks), !!!dots[-1])
+  dependencies <- tidyselect::vars_select(.vars = names(analysis$notebooks), !!!dots[-1])
   notebook_file <- tidyselect::vars_select(.vars = sapply(dots[1], as.character), !!!dots[1])
 
-  object$notebooks %<>% append(notebook_file)
-  object$dependencies %<>% append(list2(!!names(notebook_file):=dependencies))
-  object
+  analysis$notebooks %<>% append(notebook_file)
+  analysis$dependencies %<>% append(list2(!!names(notebook_file) := dependencies))
+  analysis
 }
 
-#' @export
-render_separately <- function(...)  callr::r(function(...) rmarkdown::render(..., envir = globalenv()), args = list(...), show = TRUE)
 
-hash_params <- function(params) {
-  params_string <- gsub(" +", " ", paste(deparse(params[sort(names(params))]), collapse=""))
-  params_hash <- substr(digest::digest(params_string), 1, 8)
-}
 
 #' @export
-bind_parameters <- function(analysis, ..., output_dir="results", parameter_set_name=analysis$name){
+bind_parameters <- function(analysis, ...){
   force(list(...))
   all_params <- as.list(enexprs(...))
   unused_params <- all_params
@@ -67,10 +85,18 @@ bind_parameters <- function(analysis, ..., output_dir="results", parameter_set_n
     analysis$params[[notebook]] <- this_notebook_params
     analysis$out_file[[notebook]] <- fs::path(results_dir, fs::path_ext_set(notebook_file, "html"))
     analysis$out_dir[[notebook]] <- results_dir
-    analysis$file_dependencies[[notebook]] <- analysis$out_file[analysis$dependencies[[notebook]]]
+    analysis$file_dependencies[[notebook]] <- analysis$out_file[analysis$out_dir %in% analysis$params[[notebook]] & analysis$out_file != analysis$out_file[[notebook]]]
   }
   if(length(unused_params)>0) message(length(unused_params), " parameter(s) supplied but not used: ", paste0(names(unused_params),  collapse=", "))
   analysis
+}
+
+#' @export
+render_separately <- function(...)  callr::r(function(...) rmarkdown::render(..., envir = globalenv()), args = list(...), show = TRUE)
+
+hash_params <- function(params) {
+  params_string <- gsub(" +", " ", paste(deparse(params[sort(names(params))]), collapse=""))
+  params_hash <- substr(digest::digest(params_string), 1, 8)
 }
 
 expr_to_shell <- function(expr) {

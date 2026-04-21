@@ -104,8 +104,7 @@ test_that("nextflow run executes both notebooks end-to-end", {
 
 
 
-# Integration: small large .nf passes nextflow inspect ------------------------
-test_that("nextflow inspect and run work for small large .nf", {
+test_that("nextflow inspect and run work for small recoursive .nf", {
   skip_if_nextflow_missing()
   analysis <- make_large_analysis(n = 2)
 
@@ -120,8 +119,25 @@ test_that("nextflow inspect and run work for small large .nf", {
   expect_system2_success("nextflow", c("run", tf, "-ansi-log", "false"))
 })
 
-# Integration: chunked .nf passes nextflow inspect ------------------------
-test_that("nextflow inspect and run work for chunked .nf", {
+test_that("nextflow inspect and run work for small chunked recoursive .nf", {
+  skip_if_nextflow_missing()
+  analysis <- make_large_analysis(n = 2)
+
+  wd <- withr::local_tempdir()
+  copy_notebooks(analysis, wd)
+  withr::local_dir(wd)
+  
+  tf <- file.path("big.nf")
+  withr::local_options(analysismaker2.nf_max_chunk_size = 200)
+  write_nextflow(analysis, nf_file = tf)
+  expect_true(file.exists(tf))
+  expect_system2_success("nextflow", c("inspect", tf))  
+  expect_system2_success("nextflow", c("run", tf, "-ansi-log", "false"))
+})
+
+
+test_that("nextflow inspect and run work for large chunked .nf", {
+  skip_on_ci()
   skip_if_nextflow_missing()
   analysis <- make_large_analysis()
 
@@ -138,17 +154,17 @@ test_that("nextflow inspect and run work for chunked .nf", {
 
 # Integration: real cropseq analysis passes nextflow inspect ---------------
 test_that("cropseq analysis .nf passes nextflow inspect", {
+  skip_on_ci()
   skip_if_nextflow_missing()
-  analysis_script <- "/omics/groups/OE0540/internal/users/gleixner/cropseq_uli_debian/analysis.R"
-  skip_if(!file.exists(analysis_script), "cropseq analysis.R not found")
+  analysis_script_file <- "/omics/groups/OE0540/internal/users/gleixner/cropseq_uli_debian/analysis.R"
+  skip_if(!file.exists(analysis_script_file), "cropseq analysis.R not found")
 
-  withr::local_dir(dirname(analysis_script))
+  wd <- withr::local_tempdir()
   env <- new.env(parent = globalenv())
-  source(analysis_script, local = env)
+  source(analysis_script_file, local = env)
   skip_if(!exists("analysis", envir = env), "analysis object not found in script")
   analysis <- get("analysis", envir = env)
 
-  wd <- withr::local_tempdir()
   tf <- file.path(wd, "cropseq.nf")
   write_nextflow(analysis, nf_file = tf)
   expect_system2_success("nextflow", c("inspect", tf))

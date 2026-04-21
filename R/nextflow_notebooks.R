@@ -154,7 +154,7 @@ nf_text_single <- function(analysis_name = analysis$name,  process_blocks, call_
  
   paste0(
     header,
-    paste0("include { ", includes, " } from './", names(includes), collapse = "\n", recycle0 = TRUE), "\n\n",
+    paste0("include { ", includes, " } from './", names(includes), "'", collapse = "\n", recycle0 = TRUE), "\n\n",
     paste(process_blocks, collapse = "\n"),
     "\n",
     "workflow {\n",
@@ -180,7 +180,52 @@ nf_text <- nf_texts <- function(analysis, analysis_name = analysis$name) {
   )
   
   call_lines <- gen_workflow_lines(analysis)
-  nf_text_single(analysis_name, process_blocks, call_lines)
+
+  #find split points (when call lines exceed 30k characters
+  split_points <- c(0)
+  call_line_lengths <- nchar(call_lines)
+  current_cum_length <- 0
+  for( i in seq_along(call_line_lengths)) {
+    current_cum_length <- current_cum_length + call_line_lengths[i]
+    if(current_cum_length > getOption("analysismaker2.nf_max_chunk_size", 30000)) {
+      if(split_points[length(split_points)] == i-1) {
+        stop("Single call line exceeds max chunk size, cannot split. Consider increasing analysismaker2.nf_max_chunk_size option.")
+      }
+      split_points <- c(split_points, i-1)
+      current_cum_length <- call_line_lengths[i] # reset to current line length
+    }
+  }
+  split_points <- c(split_points, length(call_lines) + 1) # add end point
+
+  if(length(split_points) == 2) {
+    return(nf_text_single(analysis_name, process_blocks, call_lines))
+  }
+
+  n_chunks <- length(split_points) - 1
+  includes <- character(0)
+
+  for(i in seq_len(n_chunks)) {
+    file_name <- paste0(analysis_name, "_part", i, ".nf")
+
+    idx_start <- split_points[i]
+    idx_end <- split_points[i + 1]
+    this_call_lines <- call_lines[(idx_start+1):(idx_end-1)]
+    this_process_blocks <- process_blocks[(idx_start+1):(idx_end-1)]
+
+    part_nf <- nf_text_single(paste0(analysis_name, "_part", i), this_process_blocks, this_call_lines, includes = includes)
+    writeLines(part_nf, con = file_name)
+    
+    new_includes <- unlist(c(character(0), lapply(analysis$notebooks[(idx_start+1):(idx_end-1)], function(nb) {
+      vapply(c(nb$out_file, nb$other_out_files), function(x) {
+        path_to_emit(x, analysis)
+      }, character(1))
+    })))
+    new_includes <- setNames(paste0(new_includes, collapse = "; "), file_name)
+    if(nchar(new_includes) > 0) includes <- c(includes, new_includes) 
+  }
+  
+
+  nf_text_single(analysis_name, character(0), call_lines = sub(";","\n",includes), includes = includes)
 }
 
 #' Emit a static Nextflow pipeline file
